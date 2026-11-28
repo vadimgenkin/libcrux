@@ -31,9 +31,13 @@ jobs:
         working-directory: libcrux-ml-dsa
         run: ./hax.sh prove --admit
 
-      - name: Verify Spec.Intrinsics without admitting SMT queries
+      - name: Verify Spec.Intrinsics without admitting SMT queries (forced, not from cache)
         working-directory: libcrux-ml-dsa
-        run: make -C proofs/fstar/spec run/Spec.Intrinsics.fsti OTHERFLAGS=
+        run: |
+          set -o pipefail
+          make -C proofs/fstar/spec run/Spec.Intrinsics.fsti OTHERFLAGS=--force 2>&1 | tee /tmp/spec-intrinsics.log
+          grep "Query-stats (Spec.Intrinsics.logand_mask_lemma_forall" /tmp/spec-intrinsics.log
+          echo "queries checked in Spec.Intrinsics: $(grep -c 'Query-stats (Spec.Intrinsics' /tmp/spec-intrinsics.log)"
 
       - name: Use the corrected lemma
         working-directory: libcrux-ml-dsa
@@ -50,3 +54,11 @@ jobs:
             exit 1
           fi
           echo "repro rejected, as expected"
+
+      - name: Control - with the old lemma from main, the repro verifies
+        working-directory: libcrux-ml-dsa
+        run: |
+          git fetch -q --depth=1 origin main
+          git show FETCH_HEAD:libcrux-ml-dsa/proofs/fstar/spec/Spec.Intrinsics.fsti > proofs/fstar/spec/Spec.Intrinsics.fsti
+          grep -n -A1 "logand_mask_lemma_forall #t" proofs/fstar/spec/Spec.Intrinsics.fsti
+          make -C proofs/fstar/extraction run/Repro_logand_mask.fst OTHERFLAGS=
