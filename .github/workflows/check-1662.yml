@@ -1,0 +1,52 @@
+name: check-1662
+
+on:
+  push:
+    branches: [check-1662]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  FSTAR_REV: v2026.03.24
+  HAX_LIB_VERSION: 0.4.1
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: hacspec/hax-actions@main
+        with:
+          hax_reference: hax-lib-v${{ env.HAX_LIB_VERSION }}
+          fstar: ${{ env.FSTAR_REV }}
+
+      - name: Use precise version of hax-lib
+        run: cargo update hax-lib --precise $HAX_LIB_VERSION
+
+      - name: Extract ML-DSA crate
+        working-directory: libcrux-ml-dsa
+        run: ./hax.sh extract
+
+      - name: Lax ML-DSA crate (as in libcrux CI)
+        working-directory: libcrux-ml-dsa
+        run: ./hax.sh prove --admit
+
+      - name: Verify Spec.Intrinsics without admitting SMT queries
+        working-directory: libcrux-ml-dsa
+        run: make -C proofs/fstar/spec run/Spec.Intrinsics.fsti OTHERFLAGS=
+
+      - name: Use the corrected lemma
+        working-directory: libcrux-ml-dsa
+        run: |
+          cp ../ci-1662/Check_logand_mask.fst proofs/fstar/extraction/
+          make -C proofs/fstar/extraction run/Check_logand_mask.fst OTHERFLAGS=
+
+      - name: The repro from issue 1662 must no longer verify
+        working-directory: libcrux-ml-dsa
+        run: |
+          cp ../ci-1662/Repro_logand_mask.fst proofs/fstar/extraction/
+          if make -C proofs/fstar/extraction run/Repro_logand_mask.fst OTHERFLAGS=; then
+            echo "::error::the repro from issue 1662 still verifies"
+            exit 1
+          fi
+          echo "repro rejected, as expected"
